@@ -1,0 +1,21 @@
+{
+  "name": "bot-wa",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/index.js",
+    "test": "node --test",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "baileys": "7.2.4",
+    "pino": "9.14.0"
+  },
+  "devDependencies": {
+    "eslint": "10.17.0"
+  }
+}
