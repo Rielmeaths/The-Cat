@@ -1,6 +1,4 @@
 import { mkdir } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import makeWASocket, {
   downloadMediaMessage,
   makeCacheableSignalKeyStore,
@@ -10,9 +8,7 @@ import pino from 'pino';
 import { reconnectDelay } from './lib/backoff.js';
 import { createOutgoingLimiter } from './lib/outgoing.js';
 import { saveStream } from './services/media.js';
-
-const DATA_DIR = fileURLToPath(new URL('../data/', import.meta.url));
-const AUTH_DB = path.join(DATA_DIR, 'auth.db');
+import { AUTH_DB_PATH, DATA_DIR } from './services/session.js';
 
 const FATAL_MESSAGES = {
   401: 'Sesi WhatsApp berakhir (logout). Bot berhenti; pasang ulang sesi.',
@@ -21,7 +17,13 @@ const FATAL_MESSAGES = {
   440: 'Sesi digantikan perangkat lain. Bot berhenti.',
 };
 
-export async function startConnection({ config, logger, onMessage, onFatal }) {
+export async function startConnection({
+  config,
+  logger,
+  onMessage,
+  onFatal,
+  onStatus = () => {},
+}) {
   try {
     await mkdir(DATA_DIR, { recursive: true });
   } catch {
@@ -30,7 +32,7 @@ export async function startConnection({ config, logger, onMessage, onFatal }) {
 
   let auth;
   try {
-    auth = await useSqliteAuthState({ dbPath: AUTH_DB, driver: 'node:sqlite' });
+    auth = await useSqliteAuthState({ dbPath: AUTH_DB_PATH, driver: 'node:sqlite' });
   } catch {
     throw new Error('Gagal membuka penyimpanan sesi');
   }
@@ -48,6 +50,15 @@ export async function startConnection({ config, logger, onMessage, onFatal }) {
   let reconnectTimer = null;
   let reconnectAttempt = 0;
   let fatalHandled = false;
+  let loggingOut = false;
+
+  function reportStatus(event) {
+    try {
+      onStatus(event);
+    } catch {
+      logger.warn({ status: 'status_error' }, 'Gagal melaporkan status koneksi');
+    }
+  }
 
   function closeResources() {
     if (resourcesClosed) return;
@@ -59,11 +70,10 @@ export async function startConnection({ config, logger, onMessage, onFatal }) {
     if (fatalHandled) return;
     fatalHandled = true;
     stopped = true;
-    logger.error(
-      { status: 'stopped' },
-      FATAL_MESSAGES[statusCode] ?? 'Sesi WhatsApp tidak dapat dilanjutkan. Bot berhenti.',
-    );
-    if (onFatal) onFatal(statusCode);
+    const message =
+      FATAL_MESSAGES[statusCode] ?? 'Sesi WhatsApp tidak dapat dilanjutkan. Bot berhenti.';
+    logger.error({ status: 'stopped' }, message);
+    if (onFatal) onFatal(message);
   }
 
   function requestPairing(sock) {
@@ -71,15 +81,17 @@ export async function startConnection({ config, logger, onMessage, onFatal }) {
       .requestPairingCode(config.pairingNumber)
       .then((code) => {
         logger.info({ status: 'pairing_code' }, `Kode pairing: ${code}`);
+        reportStatus({ state: 'pairing', code });
       })
       .catch(() => {
         logger.error({ status: 'pairing_error' }, 'Gagal meminta kode pairing');
+        reportStatus({ state: 'pairing_error' });
       });
   }
 
   function handleClose(sock, lastDisconnect) {
     if (currentSock === sock) currentSock = null;
-    if (stopped) return;
+    if (stopped || loggingOut) return;
     const statusCode = lastDisconnect?.error?.output?.statusCode;
     const attempt = reconnectAttempt + 1;
     const delay = reconnectDelay(statusCode, attempt);
@@ -89,6 +101,7 @@ export async function startConnection({ config, logger, onMessage, onFatal }) {
     }
     reconnectAttempt = delay === 0 ? 0 : attempt;
     logger.warn({ status: 'reconnect', delayMs: delay }, 'Koneksi terputus, mencoba lagi');
+    reportStatus({ state: 'reconnecting', delayMs: delay });
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       createSocket();
@@ -112,6 +125,7 @@ export async function startConnection({ config, logger, onMessage, onFatal }) {
       if (update.connection === 'open') {
         reconnectAttempt = 0;
         logger.info({ status: 'connected' }, 'Terhubung ke WhatsApp');
+        reportStatus({ state: 'connected' });
       }
       if (update.connection === 'close') {
         handleClose(sock, update.lastDisconnect);
@@ -121,6 +135,7 @@ export async function startConnection({ config, logger, onMessage, onFatal }) {
 
   function createSocket() {
     if (stopped) return;
+    reportStatus({ state: 'connecting' });
     const sock = makeWASocket({
       auth: {
         creds: auth.state.creds,
@@ -165,6 +180,17 @@ export async function startConnection({ config, logger, onMessage, onFatal }) {
     }
   }
 
+  async function logout() {
+    if (!currentSock) throw new Error('Koneksi belum siap');
+    loggingOut = true;
+    try {
+      await currentSock.logout();
+    } catch (error) {
+      loggingOut = false;
+      throw error;
+    }
+  }
+
   async function stop() {
     stopped = true;
     if (reconnectTimer) {
@@ -184,5 +210,5 @@ export async function startConnection({ config, logger, onMessage, onFatal }) {
   }
 
   createSocket();
-  return { sendText, sendSticker, downloadMedia, resolveJid, stop };
+  return { sendText, sendSticker, downloadMedia, resolveJid, logout, stop };
 }
