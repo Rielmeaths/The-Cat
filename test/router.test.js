@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setImmediate as waitImmediate } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadConfig } from '../src/config.js';
 import { loadCommands } from '../src/lib/registry.js';
@@ -44,6 +45,8 @@ function makeHarness({
   downloadMedia,
   sendSticker,
   resolveJid,
+  sendTextGate,
+  sendTextFailures = 0,
 } = {}) {
   const clock = { value: START };
   const config = loadConfig(env);
@@ -59,9 +62,15 @@ function makeHarness({
   };
   const sentIds = createSentIds();
   let sequence = 0;
+  let failures = sendTextFailures;
   const sendText = async (payload) => {
     sends.push(payload);
     sequence += 1;
+    if (sendTextGate) await sendTextGate;
+    if (failures > 0) {
+      failures -= 1;
+      throw new Error('send failed');
+    }
     return { key: { id: `sent-${sequence}` } };
   };
   const commands = [...realCommands, ...fixtureCommands, ...extraCommands];
@@ -681,6 +690,64 @@ test('mention pengguna AFK di mode public dibalas dengan throttle per chat', asy
   h.clock.value += 1;
   assert.equal(await h.router.handleMessage(mention('d', '12345@g.us')), 'ok');
   assert.equal(h.sends.length, 3);
+});
+
+test('dua mention bersamaan hanya menghasilkan satu balasan AFK', async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const h = makeHarness({ env: { BOT_MODE: 'public' }, sendTextGate: gate });
+  h.afk.set('628222@s.whatsapp.net', 'rapat', START - 60_000);
+  const mention = (id, participant) =>
+    makeMessage({
+      id,
+      chat: '12345@g.us',
+      fromMe: false,
+      participant,
+      message: {
+        extendedTextMessage: {
+          text: 'halo @628222',
+          contextInfo: { mentionedJid: ['628222@s.whatsapp.net'] },
+        },
+      },
+    });
+
+  const first = h.router.handleMessage(mention('a', '628999@s.whatsapp.net'));
+  const second = h.router.handleMessage(mention('b', '628888@s.whatsapp.net'));
+  await waitImmediate();
+  assert.equal(h.sends.length, 1);
+  release();
+  assert.equal(await first, 'ok');
+  assert.equal(await second, 'ignored');
+  assert.equal(h.sends.length, 1);
+});
+
+test('notice AFK yang gagal dikirim bisa dicoba lagi setelah throttle dilepas', async () => {
+  const h = makeHarness({ env: { BOT_MODE: 'public' }, sendTextFailures: 1 });
+  h.afk.set('628222@s.whatsapp.net', 'rapat', START - 60_000);
+  const mention = (id) =>
+    makeMessage({
+      id,
+      chat: '12345@g.us',
+      fromMe: false,
+      participant: '628999@s.whatsapp.net',
+      message: {
+        extendedTextMessage: {
+          text: 'halo @628222',
+          contextInfo: { mentionedJid: ['628222@s.whatsapp.net'] },
+        },
+      },
+    });
+
+  assert.equal(await h.router.handleMessage(mention('a')), 'error');
+  assert.equal(h.sends.length, 1);
+  assert.equal(await h.router.handleMessage(mention('b')), 'ok');
+  assert.equal(h.sends.length, 2);
+  assert.equal(
+    h.sends[1].text,
+    'Jangan ganggu dia! Dia sedang AFK dengan alasan rapat.',
+  );
 });
 
 test('reply ke pesan pengguna AFK dibalas info AFK, termasuk media tanpa teks', async () => {

@@ -20,10 +20,18 @@ test('formatDuration menulis durasi relatif dalam bahasa Indonesia', () => {
   assert.equal(formatDuration(60 * 60_000), '1 jam');
   assert.equal(formatDuration(125 * 60_000), '2 jam 5 menit');
   assert.equal(formatDuration(45_000, true), '45 detik');
+  assert.equal(formatDuration(0, true), 'kurang dari 1 detik');
+  assert.equal(formatDuration(999, true), 'kurang dari 1 detik');
+  assert.equal(formatDuration(1_000, true), '1 detik');
   assert.equal(formatDuration(125_000, true), '2 menit 5 detik');
   assert.equal(formatDuration(125 * 60_000, true), '2 jam 5 menit');
   assert.equal(formatDuration(125 * 60_000 + 7_000, true), '2 jam 5 menit 7 detik');
   assert.equal(formatDuration(24 * 60 * 60_000), '1 hari');
+  assert.equal(formatDuration(24 * 60 * 60_000 + 30 * 60_000, true), '1 hari 30 menit');
+  assert.equal(
+    formatDuration(24 * 60 * 60_000 + 30 * 60_000 + 5_000, true),
+    '1 hari 30 menit 5 detik',
+  );
   assert.equal(formatDuration(25 * 60 * 60_000), '1 hari 1 jam');
   assert.equal(formatDuration(50 * 60 * 60_000), '2 hari 2 jam');
 });
@@ -44,6 +52,10 @@ test('formatAfkNotice dan formatWelcomeBack menyebut durasi dan alasan', () => {
   assert.equal(
     formatWelcomeBack(120_000, ''),
     'Selamat datang kembali! Anda telah AFK selama 2 menit.',
+  );
+  assert.equal(
+    formatWelcomeBack(24 * 60 * 60_000 + 30 * 60_000 + 5_000, 'rapat'),
+    'Selamat datang kembali! Anda telah AFK selama 1 hari 30 menit 5 detik dengan alasan rapat.',
   );
 });
 
@@ -72,6 +84,10 @@ test('throttle AFK berlaku per orang AFK per chat selama 60 detik', () => {
     const afk = createAfkService({ store });
     const start = 10_000_000;
 
+    assert.equal(afk.shouldNotify(USER, CHAT_A, start), true);
+    afk.markNotified(USER, CHAT_A, start);
+    assert.equal(afk.shouldNotify(USER, CHAT_A, start), false);
+    afk.unmarkNotified(USER, CHAT_A);
     assert.equal(afk.shouldNotify(USER, CHAT_A, start), true);
     afk.markNotified(USER, CHAT_A, start);
     assert.equal(afk.shouldNotify(USER, CHAT_A, start + 59_999), false);

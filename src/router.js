@@ -284,6 +284,7 @@ export function createRouter({
           const record = afk.get(targetId);
           if (!record) continue;
           if (!afk.shouldNotify(targetId, chat, current)) continue;
+          afk.markNotified(targetId, chat, current);
           records.push(record);
         }
         if (records.length > 0) {
@@ -297,10 +298,10 @@ export function createRouter({
           try {
             await sendReply(msg, chat, notice);
           } catch {
+            for (const record of records) afk.unmarkNotified(record.userId, chat);
             logCommand('afk', 'notify_error', now() - current);
             return 'error';
           }
-          for (const record of records) afk.markNotified(record.userId, chat, current);
           logCommand('afk', 'notify', now() - current);
           return 'ok';
         }

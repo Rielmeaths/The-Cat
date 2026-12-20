@@ -2,17 +2,18 @@ export const DEFAULT_AFK_THROTTLE_MS = 60_000;
 
 export function formatDuration(ms, withSeconds = false) {
   const totalSeconds = Math.floor(Math.max(0, ms) / 1000);
-  if (withSeconds && totalSeconds < 60) return `${totalSeconds} detik`;
-  const totalMinutes = Math.floor(totalSeconds / 60);
-  if (totalMinutes < 1) return 'kurang dari 1 menit';
-  const days = Math.floor(totalMinutes / 1440);
-  const hours = Math.floor((totalMinutes % 1440) / 60);
-  const minutes = totalMinutes % 60;
+  if (!withSeconds && totalSeconds < 60) return 'kurang dari 1 menit';
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-  const suffix = withSeconds && seconds > 0 ? ` ${seconds} detik` : '';
-  if (days > 0) return (hours > 0 ? `${days} hari ${hours} jam` : `${days} hari`) + suffix;
-  if (hours > 0) return (minutes > 0 ? `${hours} jam ${minutes} menit` : `${hours} jam`) + suffix;
-  return `${minutes} menit${suffix}`;
+  const parts = [];
+  if (days > 0) parts.push(`${days} hari`);
+  if (hours > 0) parts.push(`${hours} jam`);
+  if (minutes > 0) parts.push(`${minutes} menit`);
+  if (withSeconds && seconds > 0) parts.push(`${seconds} detik`);
+  if (parts.length === 0) return withSeconds ? 'kurang dari 1 detik' : 'kurang dari 1 menit';
+  return parts.join(' ');
 }
 
 export function formatAfkNotice(record) {
@@ -59,6 +60,9 @@ export function createAfkService({ store, throttleMs = DEFAULT_AFK_THROTTLE_MS }
     },
     markNotified(userId, chat, now) {
       notifiedAt.set(key(userId, chat), now);
+    },
+    unmarkNotified(userId, chat) {
+      notifiedAt.delete(key(userId, chat));
     },
   };
 }
