@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node --env-file=.env src/index.js",
+    "tui": "node --env-file-if-exists=.env src/tui/index.js",
     "test": "node --test",
     "lint": "eslint ."
   },

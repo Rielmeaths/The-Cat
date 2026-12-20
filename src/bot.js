@@ -107,8 +107,9 @@ export async function startBot({
       onStatus: reportStatus,
       onMessage: (event) => router.handleUpsert(event),
       onFatal: (message) => {
-        reportStatus({ state: 'fatal', message });
-        stop().catch(() => {});
+        stop().finally(() => {
+          reportStatus({ state: 'fatal', message });
+        });
       },
     });
   } catch (error) {
