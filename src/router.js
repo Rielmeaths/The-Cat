@@ -122,7 +122,7 @@ export function createRouter({
   }
 
   function isAllowedSender(fromMe, senderCandidates) {
-    if (config.botMode === 'public') return true;
+    if (config.botMode === 'public' || config.botMode === 'private') return true;
     if (fromMe) return true;
     return senderCandidates.some((jid) => ownerJids.has(jid));
   }
@@ -164,6 +164,7 @@ export function createRouter({
     }
 
     const isGroup = isJidGroup(chat);
+    if (config.botMode === 'private' && isGroup) return 'ignored';
     const fromMe = Boolean(key.fromMe);
     const senderCandidates = collectSenderJids(key, isGroup);
     if (!isAllowedSender(fromMe, senderCandidates)) return 'ignored';

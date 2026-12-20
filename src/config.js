@@ -82,7 +82,7 @@ export function loadConfig(env = process.env) {
   const stickerAuthor = read(env, 'STICKER_AUTHOR') ?? 'Denia';
   return Object.freeze({
     botName: BOT_NAME,
-    botMode: parseEnum(env, 'BOT_MODE', ['self', 'public'], 'self'),
+    botMode: parseEnum(env, 'BOT_MODE', ['self', 'public', 'private'], 'self'),
     prefix: parsePrefix(env),
     ownerJids: Object.freeze(parseOwnerJids(env)),
     pairingNumber: parsePairingNumber(env),

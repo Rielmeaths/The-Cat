@@ -45,6 +45,10 @@ test('loadConfig membaca dan memvalidasi nilai env', () => {
   assert.equal(config.logLevel, 'debug');
 });
 
+test('loadConfig menerima mode private', () => {
+  assert.equal(loadConfig({ BOT_MODE: 'PRIVATE' }).botMode, 'private');
+});
+
 test('loadConfig menolak nilai tidak valid', () => {
   const invalid = [
     { BOT_MODE: 'admin' },

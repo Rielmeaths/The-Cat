@@ -208,6 +208,46 @@ test('mode public memproses pesan pengguna lain', async () => {
   assert.equal(h.sends.length, 1);
 });
 
+test('mode private memproses chat pribadi dari pengguna lain', async () => {
+  const h = makeHarness({ env: { BOT_MODE: 'private' } });
+  const result = await h.router.handleMessage(
+    makeMessage({ chat: '628999@s.whatsapp.net', text: '/ping' }),
+  );
+  assert.equal(result, 'ok');
+  assert.equal(h.sends.length, 1);
+});
+
+test('mode private mengabaikan semua pesan grup', async () => {
+  const h = makeHarness({
+    env: { BOT_MODE: 'private', OWNER_JIDS: '628222@s.whatsapp.net' },
+  });
+  const messages = [
+    makeMessage({
+      id: 'g1',
+      chat: '12345-6789@g.us',
+      participant: '628999@s.whatsapp.net',
+      text: '/ping',
+    }),
+    makeMessage({
+      id: 'g2',
+      chat: '12345-6789@g.us',
+      participant: '628222@s.whatsapp.net',
+      text: '/ping',
+    }),
+    makeMessage({
+      id: 'g3',
+      chat: '12345-6789@g.us',
+      fromMe: true,
+      participant: '628000@s.whatsapp.net',
+      text: '/ping',
+    }),
+  ];
+  for (const message of messages) {
+    assert.equal(await h.router.handleMessage(message), 'ignored');
+  }
+  assert.equal(h.sends.length, 0);
+});
+
 test('pesan tanpa prefix, prefix saja, dan perintah tak dikenal diabaikan', async () => {
   const h = makeHarness({ env: { BOT_MODE: 'public' } });
   assert.equal(await h.router.handleMessage(makeMessage({ id: 'a', text: 'halo' })), 'ignored');
